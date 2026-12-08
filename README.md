@@ -94,3 +94,9 @@ Instalacao:
    `C:\Program Files\Rhino 7\Plug-ins\Grasshopper\Components`
 2. Reinicie Rhino/Grasshopper.
 3. Procure por `Curve Is Vertical` ou `IsVertical` em `Custom > Analysis`.
+
+## Smart Search (busca de componentes do Grasshopper)
+
+Substitui a busca do duplo clique do Grasshopper por uma busca com siglas (`dc` = Divide Curve), tolerancia a erros de digitacao, termos em portugues, filtro `#categoria`, favoritos, recentes, mais usados e aprendizado do que voce escolhe. Shift + duplo clique abre a busca nativa.
+
+Detalhes, atalhos e instalacao em [`Grasshopper/SmartSearch/README.md`](Grasshopper/SmartSearch/README.md).

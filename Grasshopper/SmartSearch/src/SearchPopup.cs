@@ -45,7 +45,8 @@ namespace SmartSearch
             }
         }
 
-        public delegate bool InsertHandler(Row row, PointF pivot, string query);
+        /// <summary>screenBase: where the search was opened (screen pixels); sequence: how many were already inserted.</summary>
+        public delegate bool InsertHandler(Row row, Point screenBase, int sequence, string query);
 
         public event InsertHandler InsertRequested;
         public event EventHandler NativeRequested;
@@ -81,7 +82,8 @@ namespace SmartSearch
         private readonly Dictionary<Guid, Bitmap> _icons = new Dictionary<Guid, Bitmap>();
         private readonly bool _dwmBorder;
 
-        private PointF _pivot;
+        private readonly Point _screenBase;
+        private int _sequence;
         private SearchMode _mode = SearchMode.All;
         private List<Row> _rows = new List<Row>();
         private string _lastQuery;
@@ -92,11 +94,11 @@ namespace SmartSearch
         private List<string> _highlightTokens = new List<string>();
         private string _highlightCompact = "";
 
-        public SearchPopup(SearchEngine engine, UsageStore store, PointF canvasPivot)
+        public SearchPopup(SearchEngine engine, UsageStore store, Point screenBase)
         {
             _engine = engine;
             _store = store;
-            _pivot = canvasPivot;
+            _screenBase = screenBase;
 
             using (Graphics g = CreateGraphics())
             {
@@ -437,7 +439,7 @@ namespace SmartSearch
             bool ok;
             try
             {
-                ok = InsertRequested(row, _pivot, _searchText);
+                ok = InsertRequested(row, _screenBase, _sequence, _searchText);
             }
             finally
             {
@@ -449,7 +451,7 @@ namespace SmartSearch
             }
             if (keepOpen)
             {
-                _pivot = new PointF(_pivot.X, _pivot.Y + 70);
+                _sequence++;
                 RefreshResults();
                 _box.SelectAll();
                 Activate();

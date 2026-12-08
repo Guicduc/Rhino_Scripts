@@ -425,7 +425,129 @@ namespace SmartSearch
 
         private static bool OnInsertRequested(SearchPopup.Row row, PointF pivot, string query)
         {
+            if (row.Implied != null)
+            {
+                // Like the native box: the object is already configured, so no init code is passed.
+                return InsertImplied(row.Implied, null, pivot);
+            }
             return Insert(row.ComponentId, row.InitCode, pivot, row.IsSpecial ? null : query);
+        }
+
+        // ------------------------------------------------------------------ native shortcuts
+
+        private static object _nativeDialog;
+        private static System.Reflection.MethodInfo _impliedMethod;
+        private static bool _nativeLookupDone;
+
+        /// <summary>True when Grasshopper's own shortcut parser could be reached.</summary>
+        internal static bool HasNativeShortcuts
+        {
+            get
+            {
+                EnsureNativeParser();
+                return _impliedMethod != null;
+            }
+        }
+
+        private static void EnsureNativeParser()
+        {
+            if (_nativeLookupDone)
+            {
+                return;
+            }
+            _nativeLookupDone = true;
+            try
+            {
+                Type type = typeof(GH_Canvas).Assembly.GetType("Grasshopper.GUI.Canvas.GH_PopupSearchDialog");
+                System.Reflection.MethodInfo method = type == null ? null : type.GetMethod("CreateImpliedObject",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public,
+                    null, new[] { typeof(string) }, null);
+                if (method == null)
+                {
+                    Log("atalhos nativos indisponiveis nesta versao do Grasshopper.");
+                    return;
+                }
+                // A never-shown instance of the native search box, used only for its shortcut parser.
+                object dialog = Activator.CreateInstance(type, true);
+                System.Reflection.PropertyInfo canvasProp = type.GetProperty("Canvas",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+                if (canvasProp != null && canvasProp.CanWrite && Canvas != null)
+                {
+                    canvasProp.SetValue(dialog, Canvas, null);
+                }
+                _nativeDialog = dialog;
+                _impliedMethod = method;
+            }
+            catch (Exception ex)
+            {
+                Log("atalhos nativos indisponiveis: " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Grasshopper's own interpretation of special search text: "//text" or "\"text\"" panel, "0<5<10" slider,
+        /// "1,2,3" point, "+ - * / < > =" operators, "~" scribble, times... Null when the text is a plain search.
+        /// </summary>
+        internal static IGH_DocumentObject CreateImpliedObject(string text)
+        {
+            EnsureNativeParser();
+            if (_impliedMethod == null || string.IsNullOrEmpty(text))
+            {
+                return null;
+            }
+            try
+            {
+                return _impliedMethod.Invoke(_nativeDialog, new object[] { text }) as IGH_DocumentObject;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        internal static bool InsertImplied(IGH_DocumentObject obj, string initCode, PointF pivot)
+        {
+            GH_Canvas canvas = Canvas;
+            if (canvas == null)
+            {
+                return false;
+            }
+            if (canvas.Document == null)
+            {
+                canvas.Document = Instances.DocumentServer.AddNewDocument();
+            }
+            bool ok;
+            _inserting = true;
+            try
+            {
+                // Same (non public) call the native search box makes for its shortcuts.
+                System.Reflection.MethodInfo m = typeof(GH_Canvas).GetMethod("InstantiateNewObject",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public,
+                    null, new[] { typeof(IGH_DocumentObject), typeof(string), typeof(PointF), typeof(bool) }, null);
+                if (m != null)
+                {
+                    ok = (bool)m.Invoke(canvas, new object[] { obj, initCode, pivot, true });
+                }
+                else
+                {
+                    ok = canvas.InstantiateNewObject(obj.ComponentGuid, initCode, pivot, true);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("nao foi possivel inserir: " + ex.Message);
+                ok = false;
+            }
+            finally
+            {
+                _inserting = false;
+            }
+            if (ok && Engine.Find(obj.ComponentGuid) != null)
+            {
+                Store.RecordUse(obj.ComponentGuid, null);
+                ScheduleSave();
+            }
+            return ok;
         }
 
         internal static bool Insert(Guid componentId, string initCode, PointF pivot, string query)

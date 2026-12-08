@@ -114,34 +114,95 @@ namespace SmartSearch
             {
                 t.Stop();
                 t.Dispose();
-                try
-                {
-                    Continue(canvas, doc, engine);
-                }
-                catch (Exception ex)
-                {
-                    Check(false, "excecao: " + ex);
-                }
-                Finish();
+                Step(delegate { Continue(canvas, doc, engine); });
             };
             t.Start();
+        }
+
+        /// <summary>Runs a test step; on exception records it and ends the test.</summary>
+        private static void Step(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                Check(false, "excecao: " + ex);
+                Finish();
+            }
+        }
+
+        private static void After(int milliseconds, Action action)
+        {
+            Timer t = new Timer();
+            t.Interval = milliseconds;
+            t.Tick += delegate
+            {
+                t.Stop();
+                t.Dispose();
+                Step(action);
+            };
+            t.Start();
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        /// <summary>
+        /// Simulates a real key press: the message goes through Rhino's own message loop, exactly like the keyboard
+        /// (calling methods directly would skip the WinForms key preprocessing that Rhino does not run).
+        /// </summary>
+        private static void PostKey(IntPtr hwnd, Keys key)
+        {
+            PostMessage(hwnd, 0x0100, (IntPtr)(int)key, (IntPtr)1);
+            PostMessage(hwnd, 0x0101, (IntPtr)(int)key, unchecked((IntPtr)(int)0xC0000001));
+        }
+
+        private static SearchPopup Open()
+        {
+            SearchPopup p = SmartSearchHost.ShowPopup(new System.Drawing.PointF(100, 100), Cursor.Position);
+            p.StayOpenForTests = true;
+            return p;
         }
 
         private static void Continue(GH_Canvas canvas, GH_Document doc, SearchEngine engine)
         {
             // (The popup may already have closed itself if this test Rhino is not the foreground window.)
             Check(SmartSearchHost.PopupsOpened == _opened + 1, "busca nativa substituida pelo popup");
-            SearchPopup popup = SmartSearchHost.ShowPopup(new System.Drawing.PointF(100, 100), Cursor.Position);
-
-            popup.Query = "divide curve";
-            Check(popup.Rows.Count > 0 && popup.Rows[0].Item != null && popup.Rows[0].Item.Name == "Divide Curve", "popup lista Divide Curve primeiro");
-            Guid divide = popup.Rows[0].ComponentId;
+            SearchPopup first = Open();
+            first.Query = "divide curve";
+            Check(first.Rows.Count > 0 && first.Rows[0].Item != null && first.Rows[0].Item.Name == "Divide Curve", "popup lista Divide Curve primeiro");
+            Guid divide = first.Rows[0].ComponentId;
             int before = SmartSearchHost.Store.UseCount(divide);
-            popup.Commit(true);
-            Check(doc.ObjectCount == 1 && doc.Objects[0].ComponentGuid == divide, "Enter insere o componente (" + doc.ObjectCount + " objetos)");
-            Check(SmartSearchHost.Store.UseCount(divide) == before + 1, "uso registrado uma vez");
-            Check(SmartSearchHost.Store.PickCount("divide curve", divide) >= 1, "busca aprendida");
+            PostKey(first.SearchBoxHandle, Keys.Enter);
+            After(700, delegate
+            {
+                Check(doc.ObjectCount == 1 && doc.Objects[0].ComponentGuid == divide, "tecla Enter real insere o componente (" + doc.ObjectCount + " objetos)");
+                Check(first.IsDisposed || !first.Visible, "popup fecha depois do Enter");
+                Check(SmartSearchHost.Store.UseCount(divide) == before + 1, "uso registrado uma vez");
+                Check(SmartSearchHost.Store.PickCount("divide curve", divide) >= 1, "busca aprendida");
 
+                SearchPopup arrows = Open();
+                arrows.Query = "divide";
+                PostKey(arrows.SearchBoxHandle, Keys.Down);
+                PostKey(arrows.SearchBoxHandle, Keys.Down);
+                After(500, delegate
+                {
+                    Check(arrows.SelectedIndex == 2, "setas reais movem a selecao (indice " + arrows.SelectedIndex + ")");
+                    PostKey(arrows.SearchBoxHandle, Keys.Escape);
+                    After(400, delegate
+                    {
+                        Check(arrows.IsDisposed || !arrows.Visible, "Esc real fecha o popup");
+                        Shortcuts(canvas, doc, engine);
+                    });
+                });
+            });
+        }
+
+        private static void Shortcuts(GH_Canvas canvas, GH_Document doc, SearchEngine engine)
+        {
+            SearchPopup popup = Open();
             popup.Query = "0<7<20";
             Check(popup.Rows.Count > 0 && popup.Rows[0].IsSpecial, "numero vira linha de slider");
             popup.Commit(true);
@@ -149,10 +210,32 @@ namespace SmartSearch
             Check(slider != null && Math.Abs((double)slider.CurrentValue - 7) < 1e-9 && Math.Abs((double)slider.Slider.Maximum - 20) < 1e-9,
                 "slider criado com 0<7<20" + (slider != null ? " (valor " + slider.CurrentValue + ", max " + slider.Slider.Maximum + ")" : ""));
 
-            popup.Query = "\"ola mundo";
+            popup.Query = "//ola mundo";
+            popup.Commit(true);
+            GH_Panel panel = doc.Objects.OfType<GH_Panel>().LastOrDefault();
+            Check(panel != null && panel.UserText == "ola mundo", "//texto cria painel" + (panel != null ? " (" + panel.UserText + ")" : ""));
+
+            popup.Query = "\"ola\"";
+            popup.Commit(true);
+            panel = doc.Objects.OfType<GH_Panel>().LastOrDefault();
+            Check(panel != null && panel.UserText == "ola", "\"texto\" cria painel" + (panel != null ? " (" + panel.UserText + ")" : ""));
+
+            int count = doc.ObjectCount;
+            popup.Query = "+";
+            popup.Commit(true);
+            Check(doc.ObjectCount == count + 1 && doc.Objects[count].ComponentGuid == new Guid("A0D62394-A118-422D-ABB3-6AF115C75B25"),
+                "+ cria Addition" + (doc.ObjectCount > count ? " (" + doc.Objects[count].Name + ")" : ""));
+
+            popup.Query = "1,2,3";
+            popup.Commit(true);
+            Check(doc.ObjectCount == count + 2 && doc.Objects[count + 1] is Grasshopper.Kernel.Parameters.Param_Point, "1,2,3 cria ponto");
+
+            popup.Query = "number slider=0<3<9";
+            Check(popup.Rows.Count > 0 && popup.Rows[0].Item != null && popup.Rows[0].Item.Name == "Number Slider", "nome=valor busca pelo nome");
             popup.Commit(false);
-            GH_Panel panel = doc.Objects.OfType<GH_Panel>().FirstOrDefault();
-            Check(panel != null && panel.UserText == "ola mundo", "painel criado com texto" + (panel != null ? " (" + panel.UserText + ")" : ""));
+            GH_NumberSlider s3 = doc.Objects.OfType<GH_NumberSlider>().LastOrDefault();
+            Check(s3 != null && Math.Abs((double)s3.CurrentValue - 3) < 1e-9 && Math.Abs((double)s3.Slider.Maximum - 9) < 1e-9,
+                "nome=valor passa o valor (" + (s3 != null ? s3.CurrentValue + "/" + s3.Slider.Maximum : "-") + ")");
 
             // Drag-from-ribbon style insertion is tracked too.
             SearchItem extrude = engine.Search("extrude", SearchMode.All, null, 1).FirstOrDefault().Item;
@@ -164,7 +247,7 @@ namespace SmartSearch
             Check(SmartSearchHost.Store.UseCount(extrude.Id) == ext + 1, "insercao fora do popup contabilizada");
 
             SmartSearchHost.Store.ToggleFavorite(extrude.Id);
-            SearchPopup p2 = SmartSearchHost.ShowPopup(new System.Drawing.PointF(0, 0), Cursor.Position);
+            SearchPopup p2 = Open();
             p2.Mode = SearchMode.Favorites;
             Check(p2.Rows.Count == 1 && p2.Rows[0].ComponentId == extrude.Id, "aba favoritos");
             p2.Mode = SearchMode.All;
@@ -178,6 +261,7 @@ namespace SmartSearch
 
             SmartSearchHost.Store.Save();
             Check(File.Exists(Path.Combine(SmartSearchHost.Store.Folder, "usage.tsv")), "dados salvos em " + SmartSearchHost.Store.Folder);
+            Finish();
         }
 
         private static void Capture(Form form, string path)
@@ -203,8 +287,12 @@ namespace SmartSearch
             }
         }
 
+        private static bool _finished;
+
         private static void Finish()
         {
+            if (_finished) return;
+            _finished = true;
             Lines.Insert(0, _failed ? "FAIL" : "PASS");
             File.WriteAllLines(LogPath, Lines.ToArray());
         }

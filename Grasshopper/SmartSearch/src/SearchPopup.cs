@@ -24,6 +24,8 @@ namespace SmartSearch
             public int Variant;
             public Guid SpecialId;
             public string InitCode;
+            /// <summary>Object built by Grasshopper's own shortcut parser (// panel, 0<5<10 slider, + addition...).</summary>
+            public IGH_DocumentObject Implied;
             public string SpecialTitle;
             public string SpecialSubtitle;
 
@@ -83,6 +85,7 @@ namespace SmartSearch
         private SearchMode _mode = SearchMode.All;
         private List<Row> _rows = new List<Row>();
         private string _lastQuery;
+        private string _searchText = "";
         private bool _busy;
         private Point _anchor;
         private bool _placed;
@@ -145,6 +148,7 @@ namespace SmartSearch
             _box.ForeColor = Ink;
             _box.BackColor = Back;
             _box.TextChanged += delegate { RefreshResults(); };
+            _box.KeyDown += BoxKeyDown;
             boxHost.Controls.Add(_box);
             boxHost.Paint += PaintHeader;
 
@@ -180,7 +184,7 @@ namespace SmartSearch
 
             Deactivate += delegate
             {
-                if (!_busy && !IsDisposed)
+                if (!_busy && !IsDisposed && !StayOpenForTests)
                 {
                     BeginInvoke((Action)Close);
                 }
@@ -299,6 +303,19 @@ namespace SmartSearch
             get { return _rows; }
         }
 
+        public int SelectedIndex
+        {
+            get { return _view.SelectedIndex; }
+        }
+
+        internal IntPtr SearchBoxHandle
+        {
+            get { return _box.Handle; }
+        }
+
+        /// <summary>Self-test only: do not close when the window loses focus.</summary>
+        internal bool StayOpenForTests;
+
         public void RefreshResults()
         {
             string query = _box.Text;
@@ -307,15 +324,29 @@ namespace SmartSearch
             bool queryChanged = !string.Equals(query, _lastQuery);
             _lastQuery = query;
 
-            SearchEngine.ParsedQuery parsed = SearchEngine.Parse(query);
+            // Grasshopper's shortcuts first (same parser as the native search box).
+            List<Row> rows = new List<Row>();
+            AddSpecialRows(query, rows);
+
+            // "name=value": search by name, pass value as the init code (native syntax, e.g. "slider=0<3<9").
+            string searchText = query;
+            string initCode = null;
+            int eq = query.IndexOf('=');
+            if (rows.Count == 0 && eq > 0)
+            {
+                searchText = query.Substring(0, eq);
+                initCode = query.Substring(eq + 1).Trim();
+            }
+            _searchText = searchText;
+
+            SearchEngine.ParsedQuery parsed = SearchEngine.Parse(searchText);
             _highlightTokens = parsed.Tokens.SelectMany(t => Translations.Expand(t)).Distinct().ToList();
             _highlightCompact = parsed.Compact;
 
-            List<Row> rows = new List<Row>();
-            AddSpecialRows(query, rows);
-            foreach (SearchResult r in _engine.Search(query, _mode, _store, _store.MaxResults))
+            foreach (SearchResult r in _engine.Search(searchText, _mode, _store, _store.MaxResults))
             {
                 Row row = new Row();
+                row.InitCode = initCode;
                 row.Variants.Add(r.Item);
                 row.Variants.AddRange(r.Alternatives);
                 rows.Add(row);
@@ -343,6 +374,23 @@ namespace SmartSearch
             {
                 return;
             }
+            IGH_DocumentObject implied = SmartSearchHost.CreateImpliedObject(q);
+            if (implied != null)
+            {
+                Row r = new Row();
+                r.Implied = implied;
+                r.SpecialId = implied.ComponentGuid;
+                r.InitCode = q;
+                r.SpecialTitle = implied.Name + "  " + q;
+                r.SpecialSubtitle = "Atalho do Grasshopper: cria " + implied.Name;
+                rows.Add(r);
+                return;
+            }
+            if (SmartSearchHost.HasNativeShortcuts)
+            {
+                return;
+            }
+            // Fallback when Grasshopper's parser is not reachable.
             if (NumberPattern.IsMatch(q) || RangePattern.IsMatch(q))
             {
                 Row r = new Row();
@@ -389,7 +437,7 @@ namespace SmartSearch
             bool ok;
             try
             {
-                ok = InsertRequested(row, _pivot, _box.Text);
+                ok = InsertRequested(row, _pivot, _searchText);
             }
             finally
             {
@@ -472,38 +520,83 @@ namespace SmartSearch
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            // Only runs when the host message loop does WinForms preprocessing (Rhino usually does not).
+            if (HandleKey(keyData, true))
+            {
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>
+        /// Keys reach the text box as plain WM_KEYDOWN inside Rhino, so they are handled here. The action runs
+        /// after the key message finishes, because Enter/Esc close (dispose) the window.
+        /// </summary>
+        private void BoxKeyDown(object sender, KeyEventArgs e)
+        {
+            Keys key = e.KeyData;
+            if (!HandleKey(key, false))
+            {
+                return;
+            }
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            BeginInvoke((Action)delegate
+            {
+                if (!IsDisposed) HandleKey(key, true);
+            });
+        }
+
+        private bool HandleKey(Keys keyData, bool execute)
+        {
+            switch (keyData)
+            {
+                case Keys.Escape: case Keys.Enter: case Keys.Shift | Keys.Enter: case Keys.Down: case Keys.Up:
+                case Keys.PageDown: case Keys.PageUp: case Keys.Control | Keys.Home: case Keys.Control | Keys.End:
+                case Keys.Tab: case Keys.Shift | Keys.Tab: case Keys.Control | Keys.D1: case Keys.Control | Keys.D2:
+                case Keys.Control | Keys.D3: case Keys.Control | Keys.D4: case Keys.Control | Keys.D:
+                case Keys.Alt | Keys.Right: case Keys.Alt | Keys.Left: case Keys.Alt | Keys.Up: case Keys.Alt | Keys.Down:
+                case Keys.Control | Keys.Delete: case Keys.Control | Keys.N:
+                    if (execute) ExecuteKey(keyData);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private void ExecuteKey(Keys keyData)
+        {
             int page = Math.Max(1, _view.VisibleRows - 1);
             switch (keyData)
             {
-                case Keys.Escape: Close(); return true;
-                case Keys.Enter: Commit(false); return true;
-                case Keys.Shift | Keys.Enter: Commit(true); return true;
-                case Keys.Down: _view.MoveSelection(1, true); return true;
-                case Keys.Up: _view.MoveSelection(-1, true); return true;
-                case Keys.PageDown: _view.MoveSelection(page, false); return true;
-                case Keys.PageUp: _view.MoveSelection(-page, false); return true;
-                case Keys.Control | Keys.Home: _view.MoveSelection(-100000, false); return true;
-                case Keys.Control | Keys.End: _view.MoveSelection(100000, false); return true;
-                case Keys.Tab: SetMode(_modes.Selected + 1); return true;
-                case Keys.Shift | Keys.Tab: SetMode(_modes.Selected - 1); return true;
+                case Keys.Escape: Close(); break;
+                case Keys.Enter: Commit(false); break;
+                case Keys.Shift | Keys.Enter: Commit(true); break;
+                case Keys.Down: _view.MoveSelection(1, true); break;
+                case Keys.Up: _view.MoveSelection(-1, true); break;
+                case Keys.PageDown: _view.MoveSelection(page, false); break;
+                case Keys.PageUp: _view.MoveSelection(-page, false); break;
+                case Keys.Control | Keys.Home: _view.MoveSelection(-100000, false); break;
+                case Keys.Control | Keys.End: _view.MoveSelection(100000, false); break;
+                case Keys.Tab: SetMode(_modes.Selected + 1); break;
+                case Keys.Shift | Keys.Tab: SetMode(_modes.Selected - 1); break;
                 case Keys.Control | Keys.D1:
                 case Keys.Control | Keys.D2:
                 case Keys.Control | Keys.D3:
                 case Keys.Control | Keys.D4:
                     SetMode((int)(keyData & Keys.KeyCode) - (int)Keys.D1);
-                    return true;
-                case Keys.Control | Keys.D: ToggleFavorite(); return true;
-                case Keys.Alt | Keys.Right: CycleVariant(1); return true;
-                case Keys.Alt | Keys.Left: CycleVariant(-1); return true;
-                case Keys.Alt | Keys.Up: MoveFavorite(-1); return true;
-                case Keys.Alt | Keys.Down: MoveFavorite(1); return true;
-                case Keys.Control | Keys.Delete: Forget(); return true;
+                    break;
+                case Keys.Control | Keys.D: ToggleFavorite(); break;
+                case Keys.Alt | Keys.Right: CycleVariant(1); break;
+                case Keys.Alt | Keys.Left: CycleVariant(-1); break;
+                case Keys.Alt | Keys.Up: MoveFavorite(-1); break;
+                case Keys.Alt | Keys.Down: MoveFavorite(1); break;
+                case Keys.Control | Keys.Delete: Forget(); break;
                 case Keys.Control | Keys.N:
                     Close();
                     if (NativeRequested != null) NativeRequested(this, EventArgs.Empty);
-                    return true;
+                    break;
             }
-            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         // ------------------------------------------------------------------ mouse

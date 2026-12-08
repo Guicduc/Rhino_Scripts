@@ -38,10 +38,14 @@ Também conta os componentes que você arrasta do painel (ribbon), então "Mais 
 | `Esc` | Fecha |
 | Botão direito no item | Menu com as ações acima, outras versões com o mesmo nome, copiar nome/GUID |
 
-Atalhos de entrada:
+Atalhos do Grasshopper (os mesmos da busca nativa; o texto é interpretado pelo próprio Grasshopper):
 
-- `5` ou `2,5` → Number Slider com esse valor; `0<5<10` → slider com mínimo, valor e máximo.
-- `"texto` → Panel com esse texto.
+- `5`, `2.5`, `0<5<10` → Number Slider com valor / intervalo.
+- `//texto` ou `"texto"` → Panel com esse texto.
+- `1,2,3` → parâmetro Point com esse ponto.
+- `+` `-` `*` `/` `\` `%` `&` `<` `>` `=` → componente do operador (Addition, Subtraction...).
+- `~` → Scribble; horas como `10:30` → componente de tempo.
+- `nome=valor` → busca pelo nome e passa o valor ao componente, ex.: `slider=0<3<9`.
 
 ## Visual
 

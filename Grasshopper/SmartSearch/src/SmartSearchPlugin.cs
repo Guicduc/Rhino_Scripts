@@ -82,6 +82,7 @@ namespace SmartSearch
         private static Timer _menuTimer;
         private static Timer _saveTimer;
         private static bool _initialized;
+        internal static int PopupsOpened;
 
         private static Guid _sliderId = new Guid("57da07bd-ecab-415d-9d86-af36d7073abc");
         private static Guid _panelId = new Guid("59e0b89a-e487-49f8-bab8-b5bab16be14c");
@@ -384,6 +385,7 @@ namespace SmartSearch
                 _popup.Close();
             }
             SearchEngine engine = Engine;
+            PopupsOpened++;
             _popup = new SearchPopup(engine, Store, canvasPivot);
             _popup.InsertRequested += OnInsertRequested;
             _popup.NativeRequested += delegate { ShowNativeSearch(); };

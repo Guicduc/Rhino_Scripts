@@ -13,6 +13,7 @@ Substitui a busca de componentes do Grasshopper (duplo clique no canvas) por uma
 | Sem histórico | Abas **Recentes** e **Mais usados**; busca vazia mostra favoritos + seu histórico |
 | Filtros escondidos | `#categoria` filtra: `#vector cross`, `#mesh join` |
 | Mostra obsoletos | Esconde obsoletos (opcional no menu) |
+| Repete nomes (Rotate de Transform e de Vector, Line componente e parâmetro, cópias de plugins) | Uma linha por nome, com a versão mais provável; as outras ficam no selo `1/2` (`Alt+→` ou clique no selo) |
 
 Também conta os componentes que você arrasta do painel (ribbon), então "Mais usados" reflete o seu uso real.
 
@@ -28,18 +29,23 @@ Também conta os componentes que você arrasta do painel (ribbon), então "Mais 
 | `Enter` / clique | Insere o componente |
 | `Shift+Enter` / Shift+clique | Insere e mantém aberto (o próximo vai logo abaixo) |
 | `↑` `↓` `PgUp` `PgDn` | Navega |
-| `Tab` / `Shift+Tab`, `Ctrl+1..4` | Troca de aba: Todos, Favoritos, Recentes, Mais usados |
+| `Tab` / `Shift+Tab`, `Ctrl+1..4` | Troca de lista: Todos, Favoritos, Recentes, Mais usados (ícones no canto da busca) |
+| `Alt+→` `Alt+←` | Alterna entre componentes com o mesmo nome |
 | `Ctrl+D` ou clique na ⭐ | Favorita / desfavorita |
 | `Alt+↑` `Alt+↓` | Reordena favoritos (na aba Favoritos) |
 | `Ctrl+Delete` | Esquece o histórico do item |
 | `Ctrl+N` | Abre a busca nativa |
 | `Esc` | Fecha |
-| Botão direito no item | Menu com as ações acima, copiar nome/GUID |
+| Botão direito no item | Menu com as ações acima, outras versões com o mesmo nome, copiar nome/GUID |
 
 Atalhos de entrada:
 
 - `5` ou `2,5` → Number Slider com esse valor; `0<5<10` → slider com mínimo, valor e máximo.
 - `"texto` → Panel com esse texto.
+
+## Visual
+
+Janela compacta (440 px de largura), uma linha por resultado: ícone, nome com a parte digitada em azul, apelido, e categoria à direita. A altura acompanha o número de resultados (até 10 linhas visíveis, depois rola). O rodapé mostra a descrição do item selecionado e quantas vezes você já usou. No Windows 11 a janela tem cantos arredondados.
 
 ## Apelidos pessoais
 
@@ -66,7 +72,8 @@ Ficam em `%APPDATA%\Grasshopper\SmartSearch` (menu **Abrir pasta de dados**):
 
 1. Cada palavra digitada precisa casar com algo: nome, apelido, palavras-chave, tradução pt→en, categoria ou descrição (nessa ordem de peso). Casamento exato > prefixo > contém > erro de digitação.
 2. Bônus para nome/apelido exato, sigla, e para componentes nativos comuns (para empates como `slider` → Number Slider, não MD Slider).
-3. Dados pessoais reordenam resultados relevantes, sem puxar resultados ruins: escolha anterior para o mesmo texto (o sinal mais forte), favorito, frequência e recência de uso.
+3. Componentes com o mesmo nome viram uma linha só. A versão mostrada é a de maior pontuação, preferindo componente nativo a parâmetro (`Params`) e a plugin.
+4. Dados pessoais reordenam resultados relevantes, sem puxar resultados ruins: escolha anterior para o mesmo texto (o sinal mais forte), favorito, frequência e recência de uso.
 
 ## Compilar, testar e instalar
 

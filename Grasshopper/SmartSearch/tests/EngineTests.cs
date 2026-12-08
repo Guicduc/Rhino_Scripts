@@ -49,9 +49,20 @@ namespace SmartSearch.Tests
             ExpectTop(engine, null, "dvcrv", "Divide Curve");
 
             // Category filter
-            ExpectTop(engine, null, "#vector rotate", "Rotate Vector");
+            Check(engine.Search("#vector rotate", SearchMode.All, null, 5)[0].Item.Category == "Vector", "\"#vector rotate\" -> Rotate de Vector");
             ExpectTop(engine, null, "#transform rotate", "Rotate");
             ExpectAbsent(engine, null, "#mesh divide", "Divide Curve");
+
+            // Same name -> one row, the rest as alternatives
+            {
+                List<SearchResult> rot = engine.Search("rotate", SearchMode.All, null, 10);
+                Check(rot.Count(x => x.Item.Name == "Rotate") == 1, "Rotate aparece uma vez so");
+                SearchResult top = rot.First(x => x.Item.Name == "Rotate");
+                Check(top.Item.Category == "Transform" && top.Alternatives.Count == 1 && top.Alternatives[0].Category == "Vector",
+                    "Rotate de Transform na frente, o de Vector como alternativa");
+                List<SearchResult> line = engine.Search("line", SearchMode.All, null, 10);
+                Check(line.Count(x => x.Item.Name == "Line") == 1 && line[0].Item.Category == "Curve", "Line componente antes do parametro");
+            }
 
             // Obsolete hidden by default
             ExpectAbsent(engine, null, "old divide", "Old Divide");
@@ -158,6 +169,8 @@ namespace SmartSearch.Tests
             e.Add(Make("Rotate Vector", "VRot", "Vector", "Vector", "Rotate a vector around an axis"));
             e.Add(Make("Move", "Move", "Transform", "Euclidean", "Translate (move) an object along a vector"));
             e.Add(Make("Line", "Ln", "Curve", "Primitive", "Create a line between two points"));
+            e.Add(Make("Line", "Line", "Params", "Geometry", "Contains a collection of line segments"));
+            e.Add(Make("Rotate", "VRot", "Vector", "Vector", "Rotate a vector around an axis"));
             e.Add(Make("Circle", "Cir", "Curve", "Primitive", "Create a circle defined by base plane and radius"));
             // Real-world ties seen in a full install (core + plugins).
             e.Add(Make("Delete Consecutive", "DCon", "Sets", "Sequence", "Delete consecutive similar members in a set"));

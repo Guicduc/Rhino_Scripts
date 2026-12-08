@@ -18,6 +18,7 @@ namespace SmartSearch
     {
         private static readonly List<string> Lines = new List<string>();
         private static bool _failed;
+        private static int _opened;
 
         public static string LogPath
         {
@@ -85,6 +86,14 @@ namespace SmartSearch
                 Check(top == cases[i, 1], "\"" + cases[i, 0] + "\" -> " + top + "   [top5: " + string.Join(", ", r.Select(x => x.Item.Name)) + "]");
             }
 
+            foreach (string q in new[] { "rotate", "line", "circle", "rectangle", "cylinder", "offset curve", "clean tree" })
+            {
+                List<SearchResult> r = engine.Search(q, SearchMode.All, null, 80);
+                List<string> dups = r.GroupBy(x => x.Item.Name.ToLowerInvariant()).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+                Check(dups.Count == 0, "\"" + q + "\" sem nomes repetidos" + (dups.Count > 0 ? " [" + string.Join(", ", dups) + "]" : "") +
+                    " (1o: " + r[0].Item.Name + " em " + r[0].Item.Category + ", +" + r[0].Alternatives.Count + " versoes)");
+            }
+
             System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
             foreach (string q in new[] { "d", "di", "div", "divi", "divid", "divide", "divide c", "divide cu", "divide cur", "divide curv" })
             {
@@ -97,6 +106,7 @@ namespace SmartSearch
             canvas.Document = doc;
 
             // The native search entry point must now open our popup.
+            _opened = SmartSearchHost.PopupsOpened;
             canvas.ShowComponentSearchBox(canvas.PointToScreen(new System.Drawing.Point(300, 300)));
             Timer t = new Timer();
             t.Interval = 800;
@@ -119,12 +129,9 @@ namespace SmartSearch
 
         private static void Continue(GH_Canvas canvas, GH_Document doc, SearchEngine engine)
         {
-            SearchPopup popup = Application.OpenForms.OfType<SearchPopup>().FirstOrDefault();
-            Check(popup != null && popup.Visible, "busca nativa substituida pelo popup");
-            if (popup == null)
-            {
-                popup = SmartSearchHost.ShowPopup(new System.Drawing.PointF(100, 100), Cursor.Position);
-            }
+            // (The popup may already have closed itself if this test Rhino is not the foreground window.)
+            Check(SmartSearchHost.PopupsOpened == _opened + 1, "busca nativa substituida pelo popup");
+            SearchPopup popup = SmartSearchHost.ShowPopup(new System.Drawing.PointF(100, 100), Cursor.Position);
 
             popup.Query = "divide curve";
             Check(popup.Rows.Count > 0 && popup.Rows[0].Item != null && popup.Rows[0].Item.Name == "Divide Curve", "popup lista Divide Curve primeiro");
@@ -165,6 +172,8 @@ namespace SmartSearch
             Capture(p2, LogPath + ".empty.png");
             p2.Query = "div";
             Capture(p2, LogPath + ".div.png");
+            p2.Query = "rotate";
+            Capture(p2, LogPath + ".rotate.png");
             p2.Close();
 
             SmartSearchHost.Store.Save();
@@ -176,8 +185,12 @@ namespace SmartSearch
             try
             {
                 form.Activate();
-                form.Refresh();
-                Application.DoEvents();
+                for (int i = 0; i < 6; i++)
+                {
+                    form.Refresh();
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(80);
+                }
                 using (System.Drawing.Bitmap bmp = new System.Drawing.Bitmap(form.Width, form.Height))
                 using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bmp))
                 {

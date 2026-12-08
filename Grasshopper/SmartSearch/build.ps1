@@ -61,7 +61,12 @@ if ($Install) {
         Copy-Item $output $target -Force
     }
     catch [System.IO.IOException] {
-        throw "Nao foi possivel substituir $target porque o Grasshopper esta usando o arquivo. Feche o Rhino $RhinoVersion e rode de novo."
+        # Grasshopper aberto trava o arquivo, mas o Windows permite mover uma DLL carregada.
+        # A sessao aberta continua com a versao antiga; a nova vale no proximo inicio do Rhino.
+        $old = Join-Path ([System.IO.Path]::GetTempPath()) ("SmartSearch-old-" + [DateTime]::Now.Ticks + ".gha")
+        Move-Item -LiteralPath $target -Destination $old -Force
+        Copy-Item $output $target -Force
+        Write-Host "O Grasshopper estava aberto: versao antiga movida para $old"
     }
     Write-Host "Instalado: $target  (reinicie o Rhino/Grasshopper)"
 }

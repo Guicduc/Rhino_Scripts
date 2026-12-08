@@ -94,6 +94,8 @@ namespace SmartSearch
         public SearchItem Item;
         public double Score;
         public double TextScore;
+        /// <summary>Other components with the same name, best first (shown as one row).</summary>
+        public List<SearchItem> Alternatives = new List<SearchItem>();
     }
 
     /// <summary>
@@ -434,6 +436,8 @@ namespace SmartSearch
                 results.Add(r);
             }
 
+            results = MergeSameName(results);
+
             IOrderedEnumerable<SearchResult> ordered;
             if (q.Tokens.Count == 0 && usage != null)
             {
@@ -465,6 +469,58 @@ namespace SmartSearch
                     .ThenBy(r => r.Item.Name);
             }
             return ordered.Take(max).ToList();
+        }
+
+        /// <summary>
+        /// Grasshopper has many components sharing a name (Rotate in Transform and Vector, Line as
+        /// component and as parameter, plugin copies). Show one row per name; the rest become alternatives.
+        /// </summary>
+        private static List<SearchResult> MergeSameName(List<SearchResult> results)
+        {
+            Dictionary<string, List<SearchResult>> groups = new Dictionary<string, List<SearchResult>>();
+            List<string> order = new List<string>();
+            foreach (SearchResult r in results)
+            {
+                string key = r.Item.NName;
+                List<SearchResult> g;
+                if (!groups.TryGetValue(key, out g))
+                {
+                    g = new List<SearchResult>();
+                    groups[key] = g;
+                    order.Add(key);
+                }
+                g.Add(r);
+            }
+            if (groups.Count == results.Count)
+            {
+                return results;
+            }
+            List<SearchResult> merged = new List<SearchResult>(groups.Count);
+            foreach (string key in order)
+            {
+                List<SearchResult> g = groups[key];
+                if (g.Count == 1)
+                {
+                    merged.Add(g[0]);
+                    continue;
+                }
+                List<SearchResult> ranked = g
+                    .OrderByDescending(r => r.Score + CollisionPrior(r.Item))
+                    .ThenBy(r => r.Item.Category)
+                    .ToList();
+                SearchResult best = ranked[0];
+                best.Alternatives = ranked.Skip(1).Select(r => r.Item).ToList();
+                merged.Add(best);
+            }
+            return merged;
+        }
+
+        /// <summary>When names collide, prefer native components over parameters and over plugins.</summary>
+        private static double CollisionPrior(SearchItem item)
+        {
+            double p = item.Core ? 3 : 0;
+            if (item.Category == "Params") p -= 6;
+            return p;
         }
 
         private static bool InMode(SearchItem item, SearchMode mode, IUsageSource usage)

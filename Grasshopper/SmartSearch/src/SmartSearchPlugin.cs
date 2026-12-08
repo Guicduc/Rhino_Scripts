@@ -83,6 +83,12 @@ namespace SmartSearch
         private static Timer _saveTimer;
         private static bool _initialized;
         internal static int PopupsOpened;
+        internal static bool KeepPopupsOpen;
+
+        internal static SearchPopup CurrentPopup
+        {
+            get { return _popup; }
+        }
 
         private static Guid _sliderId = new Guid("57da07bd-ecab-415d-9d86-af36d7073abc");
         private static Guid _panelId = new Guid("59e0b89a-e487-49f8-bab8-b5bab16be14c");
@@ -178,7 +184,12 @@ namespace SmartSearch
             get { return _canvas ?? Instances.ActiveCanvas; }
         }
 
-        internal static bool InterceptNativeSearch(PointF canvasPoint)
+        /// <summary>
+        /// Called by Grasshopper before it shows its search box. The point is in canvas coordinates when it comes
+        /// from a double click, but in screen coordinates when it comes from ShowComponentSearchBox (menu/shortcut),
+        /// so it is not used: the mouse position is, exactly like the native box does at insertion time.
+        /// </summary>
+        internal static bool InterceptNativeSearch(PointF ignoredPoint)
         {
             if (_allowNative || Store == null || !Store.ReplaceDoubleClick)
             {
@@ -201,7 +212,7 @@ namespace SmartSearch
                 canvas.BeginInvoke((Action)delegate
                 {
                     _pendingOpen = false;
-                    ShowPopup(canvasPoint, screen);
+                    ShowPopup(screen);
                 });
             }
             return false;
@@ -357,28 +368,21 @@ namespace SmartSearch
             {
                 return;
             }
-            Point screen = Cursor.Position;
-            Point client = canvas.PointToClient(screen);
-            PointF pivot;
-            if (canvas.ClientRectangle.Contains(client))
-            {
-                pivot = canvas.Viewport.UnprojectPoint(new PointF(client.X, client.Y));
-            }
-            else
-            {
-                Rectangle r = canvas.ClientRectangle;
-                pivot = canvas.Viewport.UnprojectPoint(new PointF(r.X + r.Width / 2f, r.Y + r.Height / 2f));
-                screen = canvas.PointToScreen(new Point(r.X + r.Width / 2 - 200, r.Y + r.Height / 3));
-            }
-            ShowPopup(pivot, screen);
+            ShowPopup(Cursor.Position);
         }
 
-        internal static SearchPopup ShowPopup(PointF canvasPivot, Point screen)
+        /// <summary>Opens the search anchored at a screen point (falls back to the canvas center when outside it).</summary>
+        internal static SearchPopup ShowPopup(Point screen)
         {
             GH_Canvas canvas = Canvas;
             if (canvas == null)
             {
                 return null;
+            }
+            if (!canvas.ClientRectangle.Contains(canvas.PointToClient(screen)))
+            {
+                Rectangle r = canvas.ClientRectangle;
+                screen = canvas.PointToScreen(new Point(r.X + r.Width / 2, r.Y + r.Height / 2));
             }
             if (_popup != null && !_popup.IsDisposed)
             {
@@ -386,7 +390,8 @@ namespace SmartSearch
             }
             SearchEngine engine = Engine;
             PopupsOpened++;
-            _popup = new SearchPopup(engine, Store, canvasPivot);
+            _popup = new SearchPopup(engine, Store, screen);
+            _popup.StayOpenForTests = KeepPopupsOpen;
             _popup.InsertRequested += OnInsertRequested;
             _popup.NativeRequested += delegate { ShowNativeSearch(); };
             _popup.FormClosed += delegate
@@ -423,8 +428,31 @@ namespace SmartSearch
             }
         }
 
-        private static bool OnInsertRequested(SearchPopup.Row row, PointF pivot, string query)
+        /// <summary>
+        /// Converts the screen point to canvas coordinates now (not when the popup opened), so panning or zooming
+        /// while the popup is open still drops the component under the popup. Same as the native search box.
+        /// </summary>
+        internal static PointF PivotFromScreen(Point screen, int sequence)
         {
+            GH_Canvas canvas = Canvas;
+            Point client = canvas.PointToClient(screen);
+            Rectangle r = canvas.ClientRectangle;
+            if (!r.Contains(client))
+            {
+                client = new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
+            }
+            PointF pivot = canvas.Viewport.UnprojectPoint(new PointF(client.X, client.Y));
+            // Shift+Enter inserts a column of components, one below the other.
+            return new PointF(pivot.X, pivot.Y + 70 * sequence);
+        }
+
+        private static bool OnInsertRequested(SearchPopup.Row row, Point screenBase, int sequence, string query)
+        {
+            if (Canvas == null)
+            {
+                return false;
+            }
+            PointF pivot = PivotFromScreen(screenBase, sequence);
             if (row.Implied != null)
             {
                 // Like the native box: the object is already configured, so no init code is passed.

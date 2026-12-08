@@ -31,6 +31,8 @@ namespace SmartSearch
             {
                 return;
             }
+            // The test Rhino may not be the foreground window; popups must not close on focus loss.
+            SmartSearchHost.KeepPopupsOpen = true;
             Timer t = new Timer();
             t.Interval = 1500;
             t.Tick += delegate
@@ -161,7 +163,7 @@ namespace SmartSearch
 
         private static SearchPopup Open()
         {
-            SearchPopup p = SmartSearchHost.ShowPopup(new System.Drawing.PointF(100, 100), Cursor.Position);
+            SearchPopup p = SmartSearchHost.ShowPopup(Cursor.Position);
             p.StayOpenForTests = true;
             return p;
         }
@@ -194,9 +196,46 @@ namespace SmartSearch
                     After(400, delegate
                     {
                         Check(arrows.IsDisposed || !arrows.Visible, "Esc real fecha o popup");
-                        Shortcuts(canvas, doc, engine);
+                        Placement(canvas, doc, engine);
                     });
                 });
+            });
+        }
+
+        private static void Placement(GH_Canvas canvas, GH_Document doc, SearchEngine engine)
+        {
+            System.Drawing.Point client = new System.Drawing.Point(Math.Min(300, canvas.ClientSize.Width / 2), Math.Min(250, canvas.ClientSize.Height / 2));
+            System.Drawing.Point screen = canvas.PointToScreen(client);
+            SearchPopup p = SmartSearchHost.ShowPopup(screen);
+            p.Query = "divide curve";
+
+            // Zoom the canvas while the popup is open (e.g. mouse wheel over the canvas).
+            float zoom = canvas.Viewport.Zoom;
+            canvas.Viewport.Zoom = zoom * 0.5f;
+            canvas.Viewport.ComputeProjection();
+            int count = doc.ObjectCount;
+            p.Commit(false);
+            System.Drawing.PointF expected = canvas.Viewport.UnprojectPoint(new System.Drawing.PointF(client.X, client.Y));
+            System.Drawing.RectangleF bounds = doc.Objects[count].Attributes.Bounds;
+            bounds.Inflate(10, 10);
+            Check(bounds.Contains(expected), "com zoom durante a busca, o componente fica sob o popup (componente " +
+                bounds.X.ToString("0") + "," + bounds.Y.ToString("0") + "; esperado " + expected.X.ToString("0") + "," + expected.Y.ToString("0") + ")");
+            canvas.Viewport.Zoom = zoom;
+            canvas.Viewport.ComputeProjection();
+
+            // Menu / shortcut path: Grasshopper hands the validator screen coordinates here.
+            int before = doc.ObjectCount;
+            canvas.ShowComponentSearchBox(screen);
+            After(500, delegate
+            {
+                SearchPopup q = SmartSearchHost.CurrentPopup;
+                q.Query = "divide curve";
+                q.Commit(false);
+                System.Drawing.RectangleF visible = canvas.Viewport.UnprojectRectangle(canvas.ClientRectangle);
+                System.Drawing.RectangleF placed = doc.Objects[before].Attributes.Bounds;
+                Check(doc.ObjectCount == before + 1 && visible.IntersectsWith(placed), "busca aberta pelo menu insere dentro da area visivel (" +
+                    placed.X.ToString("0") + "," + placed.Y.ToString("0") + " em " + visible.ToString() + ")");
+                Shortcuts(canvas, doc, engine);
             });
         }
 
